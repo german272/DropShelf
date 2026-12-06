@@ -1,15 +1,16 @@
 import AppKit
 import Carbon
-import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private let shake = ShakeDetector()
     private var hotKey: HotKey?
+    private let settings = SettingsWindowController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TempStore.cleanAll()
+        LoginItem.enableOnce()
         setupStatusItem()
 
         shake.isEnabled = Settings.shakeEnabled
@@ -17,6 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shake.onShake = { point in ShelfManager.shared.shelfForShake(at: point) }
         shake.onDragEndedAfterShake = { ShelfManager.shared.dragEndedAfterShake() }
         shake.start()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) {
+            [weak self] _ in
+            self?.shake.isEnabled = Settings.shakeEnabled
+            self?.shake.sensitivity = Settings.sensitivity
+        }
 
         hotKey = HotKey(keyCode: kVK_ANSI_D, modifiers: controlKey | optionKey) {
             ShelfManager.shared.newShelf()
@@ -46,6 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settings.show()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -102,52 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let shakeItem = MenuAction("Открывать встряхиванием") { [weak self] in
-            Settings.shakeEnabled.toggle()
-            self?.shake.isEnabled = Settings.shakeEnabled
-        }
-        shakeItem.state = Settings.shakeEnabled ? .on : .off
-        menu.addItem(shakeItem)
-
-        let sensitivityItem = NSMenuItem(title: "Чувствительность", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        for level in ShakeDetector.Sensitivity.allCases {
-            let item = MenuAction(level.title) { [weak self] in
-                Settings.sensitivity = level
-                self?.shake.sensitivity = level
-            }
-            item.state = Settings.sensitivity == level ? .on : .off
-            sub.addItem(item)
-        }
-        sensitivityItem.submenu = sub
-        sensitivityItem.isEnabled = Settings.shakeEnabled
-        menu.addItem(sensitivityItem)
-
-        let closeEmpty = MenuAction("Закрывать опустевшую полку") { Settings.closeWhenEmptied.toggle() }
-        closeEmpty.state = Settings.closeWhenEmptied ? .on : .off
-        menu.addItem(closeEmpty)
-
-        let login = MenuAction("Запускать при входе") { [weak self] in self?.toggleLaunchAtLogin() }
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-
+        menu.addItem(MenuAction("Настройки…", key: ",") { [weak self] in self?.settings.show() })
         menu.addItem(.separator())
         menu.addItem(MenuAction("Выйти из DropShelf", key: "q") { NSApp.terminate(nil) })
-    }
-
-    private func toggleLaunchAtLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = "Не удалось изменить автозапуск"
-            alert.informativeText = error.localizedDescription
-            NSApp.activate()
-            alert.runModal()
-        }
     }
 }

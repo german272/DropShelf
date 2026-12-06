@@ -2,7 +2,7 @@ import AppKit
 import Quartz
 
 final class ShelfWindowController: NSWindowController, NSDraggingSource, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
-    static let width: CGFloat = 260
+    static let width: CGFloat = 280
     private static let maxVisibleRows = 6
 
     private(set) var items: [ShelfItem] = []
@@ -18,14 +18,16 @@ final class ShelfWindowController: NSWindowController, NSDraggingSource, QLPrevi
     var onClose: ((ShelfWindowController) -> Void)?
 
     let rootView = ShelfRootView(frame: NSRect(x: 0, y: 0, width: ShelfWindowController.width, height: 180))
-    private lazy var closeButton = NSButton.symbol("xmark", label: "Закрыть полку", target: self, action: #selector(closeShelf))
-    private lazy var menuButton = NSButton.symbol("ellipsis.circle", label: "Действия", target: self, action: #selector(showActionsMenu(_:)))
-    private lazy var chevronButton = NSButton.symbol("chevron.down", label: "Показать список", target: self, action: #selector(toggleList))
+    private lazy var closeButton = IconButton(symbol: "xmark", label: "Закрыть полку", target: self, action: #selector(closeShelf))
+    private lazy var menuButton = IconButton(symbol: "ellipsis.circle", label: "Действия", target: self, action: #selector(showActionsMenu(_:)))
+    private lazy var chevronButton = IconButton(symbol: "chevron.down", label: "Показать список", target: self, action: #selector(toggleList))
     private let titleLabel = NSTextField(labelWithString: "")
     private let placeholder = NSView()
     private let stackView = StackPreviewView()
     private let captionLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
+    private let listSeparator = ShelfWindowController.separator()
+    private let footerSeparator = ShelfWindowController.separator()
     private let listView = FlippedView()
     private var rowViews: [ItemRowView] = []
 
@@ -48,18 +50,19 @@ final class ShelfWindowController: NSWindowController, NSDraggingSource, QLPrevi
 
     private func buildViews() {
         let W = Self.width
-        closeButton.frame = NSRect(x: 10, y: 8, width: 18, height: 18)
-        menuButton.frame = NSRect(x: W - 28, y: 8, width: 18, height: 18)
+        // Header like VolumeMixer: bold title on the left, icon buttons on the right.
+        menuButton.frame = NSRect(x: W - 66, y: 8, width: IconButton.size, height: IconButton.size)
+        closeButton.frame = NSRect(x: W - 36, y: 8, width: IconButton.size, height: IconButton.size)
 
-        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-        titleLabel.textColor = .secondaryLabelColor
-        titleLabel.alignment = .center
-        titleLabel.frame = NSRect(x: 36, y: 9, width: W - 72, height: 16)
+        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.textColor = .labelColor
+        titleLabel.alignment = .left
+        titleLabel.frame = NSRect(x: 14, y: 12, width: W - 90, height: 18)
 
         // Empty state.
         placeholder.wantsLayer = true
         let dash = CAShapeLayer()
-        dash.strokeColor = NSColor.secondaryLabelColor.withAlphaComponent(0.5).cgColor
+        dash.strokeColor = NSColor.secondaryLabelColor.withAlphaComponent(0.4).cgColor
         dash.fillColor = nil
         dash.lineDashPattern = [6, 4]
         dash.lineWidth = 1.5
@@ -76,15 +79,15 @@ final class ShelfWindowController: NSWindowController, NSDraggingSource, QLPrevi
         hint.frame = NSRect(x: 0, y: 74, width: W - 24, height: 18)
         placeholder.addSubview(icon)
         placeholder.addSubview(hint)
-        placeholder.frame = NSRect(x: 12, y: 34, width: W - 24, height: 112)
+        placeholder.frame = NSRect(x: 12, y: 42, width: W - 24, height: 112)
         dash.path = CGPath(roundedRect: placeholder.bounds.insetBy(dx: 1, dy: 1), cornerWidth: 10, cornerHeight: 10, transform: nil)
         // Placeholder isn't flipped: put the icon above the hint.
         icon.frame.origin.y = 50
         hint.frame.origin.y = 22
 
         captionLabel.font = .systemFont(ofSize: 11)
-        captionLabel.textColor = .labelColor
-        captionLabel.alignment = .center
+        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.alignment = .left
         captionLabel.lineBreakMode = .byTruncatingMiddle
 
         scrollView.drawsBackground = false
@@ -93,8 +96,15 @@ final class ShelfWindowController: NSWindowController, NSDraggingSource, QLPrevi
         scrollView.borderType = .noBorder
         scrollView.documentView = listView
 
-        [closeButton, titleLabel, menuButton, placeholder, stackView, captionLabel, chevronButton, scrollView]
+        [closeButton, titleLabel, menuButton, placeholder, stackView, listSeparator, scrollView, footerSeparator,
+         captionLabel, chevronButton]
             .forEach(rootView.addSubview)
+    }
+
+    private static func separator() -> NSBox {
+        let box = NSBox()
+        box.boxType = .separator
+        return box
     }
 
     // MARK: - Showing
@@ -166,34 +176,39 @@ final class ShelfWindowController: NSWindowController, NSDraggingSource, QLPrevi
         titleLabel.stringValue = n == 0 ? "Полка" : "\(n) " + plural(n, "объект", "объекта", "объектов")
         placeholder.isHidden = n > 0
         stackView.isHidden = n == 0
-        captionLabel.isHidden = n == 0
         chevronButton.isHidden = n == 0
-        scrollView.isHidden = n == 0 || !listExpanded
+        if n == 0 { listExpanded = false }
+        scrollView.isHidden = !listExpanded
+        listSeparator.isHidden = !listExpanded
         menuButton.isHidden = n == 0
 
-        var y: CGFloat = 34
+        var y: CGFloat = 42
         if n == 0 {
-            listExpanded = false
             y = placeholder.frame.maxY + 12
         } else {
             stackView.images = items.prefix(3).map(\.image)
             stackView.frame = NSRect(x: 0, y: y, width: W, height: 104)
-            y += 104
-            captionLabel.stringValue = caption()
-            captionLabel.frame = NSRect(x: 30, y: y, width: W - 60, height: 16)
-            chevronButton.frame = NSRect(x: W - 30, y: y - 1, width: 18, height: 18)
-            let chevronName = listExpanded ? "chevron.up" : "chevron.down"
-            chevronButton.image = NSImage(systemSymbolName: chevronName, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-            y += 24
+            y += 108
             if listExpanded {
+                listSeparator.frame = NSRect(x: 14, y: y, width: W - 28, height: 1)
+                y += 5
                 rebuildRows()
                 let visible = CGFloat(min(n, Self.maxVisibleRows))
                 scrollView.frame = NSRect(x: 6, y: y, width: W - 12, height: visible * ItemRowView.height)
                 y += scrollView.frame.height + 4
             }
-            y += 6
         }
+
+        // Footer like VolumeMixer: quiet caption on the left, icon button on the right.
+        footerSeparator.frame = NSRect(x: 0, y: y, width: W, height: 1)
+        y += 1
+        captionLabel.stringValue = n == 0 ? "⌘V — вставить из буфера  ·  ⌃⌥D — новая полка" : caption()
+        captionLabel.textColor = n == 0 ? .tertiaryLabelColor : .secondaryLabelColor
+        captionLabel.frame = NSRect(x: 14, y: y + 10, width: W - 56, height: 15)
+        chevronButton.frame = NSRect(x: W - 36, y: y + 4, width: IconButton.size, height: IconButton.size)
+        chevronButton.setSymbol(listExpanded ? "chevron.up" : "chevron.down")
+        chevronButton.toolTip = listExpanded ? "Скрыть список" : "Показать список"
+        y += 34
 
         guard let window else { return }
         var frame = window.frame

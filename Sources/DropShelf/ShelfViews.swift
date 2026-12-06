@@ -42,23 +42,33 @@ final class PassiveImageView: NSImageView {
 final class ShelfRootView: NSVisualEffectView {
     weak var controller: ShelfWindowController?
 
-    var isDropTarget = false {
-        didSet {
-            layer?.borderWidth = isDropTarget ? 2.5 : 0.5
-            layer?.borderColor = (isDropTarget ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.15)).cgColor
-        }
-    }
+    var isDropTarget = false { didSet { updateBorder() } }
 
+    // Same chrome as VolumeMixer: popover glass, 14pt continuous corners, hairline border.
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .hudWindow
+        material = .popover
         blendingMode = .behindWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 16
+        layer?.cornerRadius = 14
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        isDropTarget = false
+        updateBorder()
         registerForDraggedTypes(PasteboardImporter.acceptedTypes)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorder()
+    }
+
+    private func updateBorder() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderWidth = isDropTarget ? 2 : 0.5
+            layer?.borderColor = (isDropTarget ? NSColor.controlAccentColor
+                                               : NSColor.labelColor.withAlphaComponent(0.12)).cgColor
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -174,10 +184,11 @@ final class StackPreviewView: NSView {
 
 /// One row in the expanded list.
 final class ItemRowView: NSView {
-    static let height: CGFloat = 36
+    static let height: CGFloat = 44
     let item: ShelfItem
     weak var controller: ShelfWindowController?
     var isSelected = false { didSet { needsDisplay = true } }
+    private var isHovered = false { didSet { needsDisplay = true } }
 
     private let iconView = PassiveImageView()
     private let nameLabel = NSTextField(labelWithString: "")
@@ -190,18 +201,18 @@ final class ItemRowView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         iconView.image = item.image
         iconView.imageScaling = .scaleProportionallyUpOrDown
-        iconView.frame = NSRect(x: 6, y: 4, width: 28, height: 28)
+        iconView.frame = NSRect(x: 8, y: 6, width: 32, height: 32)
 
         nameLabel.stringValue = item.displayName
-        nameLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        nameLabel.font = .systemFont(ofSize: 13, weight: .medium)
         nameLabel.lineBreakMode = .byTruncatingMiddle
-        nameLabel.frame = NSRect(x: 40, y: 3, width: width - 46, height: 16)
+        nameLabel.frame = NSRect(x: 48, y: 5, width: width - 56, height: 17)
 
         detailLabel.stringValue = item.detailText
-        detailLabel.font = .systemFont(ofSize: 10)
+        detailLabel.font = .systemFont(ofSize: 11)
         detailLabel.textColor = .secondaryLabelColor
         detailLabel.lineBreakMode = .byTruncatingMiddle
-        detailLabel.frame = NSRect(x: 40, y: 19, width: width - 46, height: 14)
+        detailLabel.frame = NSRect(x: 48, y: 23, width: width - 56, height: 15)
 
         [iconView, nameLabel, detailLabel].forEach(addSubview)
         toolTip = item.webURL?.absoluteString ?? item.url.path
@@ -220,10 +231,23 @@ final class ItemRowView: NSView {
 
     func refreshImage() { iconView.image = item.image }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard isSelected else { return }
-        NSColor.controlAccentColor.withAlphaComponent(0.35).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 6, yRadius: 6).fill()
+        let fill: NSColor
+        if isSelected { fill = NSColor.controlAccentColor.withAlphaComponent(0.18) }
+        else if isHovered { fill = NSColor.labelColor.withAlphaComponent(0.06) }
+        else { return }
+        fill.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 8, yRadius: 8).fill()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -278,14 +302,45 @@ final class StatusDropView: NSView {
     override func rightMouseDown(with event: NSEvent) { onClick?() }
 }
 
-extension NSButton {
-    static func symbol(_ name: String, label: String, target: AnyObject, action: Selector) -> NSButton {
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: label)?.withSymbolConfiguration(config)
-        let button = NSButton(image: image ?? NSImage(), target: target, action: action)
-        button.isBordered = false
-        button.contentTintColor = .secondaryLabelColor
-        button.toolTip = label
-        return button
+/// 26pt icon button with a soft rounded hover fill — the same control VolumeMixer uses.
+final class IconButton: NSButton {
+    static let size: CGFloat = 26
+    private var isHovered = false { didSet { needsDisplay = true } }
+
+    convenience init(symbol name: String, label: String, target: AnyObject, action: Selector) {
+        self.init(frame: NSRect(x: 0, y: 0, width: Self.size, height: Self.size))
+        isBordered = false
+        imagePosition = .imageOnly
+        contentTintColor = .secondaryLabelColor
+        toolTip = label
+        self.target = target
+        self.action = action
+        setSymbol(name, label: label)
+    }
+
+    func setSymbol(_ name: String, label: String? = nil) {
+        image = NSImage(systemSymbolName: name, accessibilityDescription: label ?? toolTip)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHovered {
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+        }
+        super.draw(dirtyRect)
     }
 }

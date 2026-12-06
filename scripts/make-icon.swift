@@ -44,15 +44,15 @@ func render(pixels: Int) -> Data {
     path.fill()
     NSGraphicsContext.restoreGraphicsState()
 
-    // Gradient teal (top) -> indigo (bottom).
+    // Same indigo -> violet gradient as VolumeMixer and WindowSwitcher.
     let gradient = NSGradient(
-        starting: NSColor(calibratedRed: 0.10, green: 0.78, blue: 0.75, alpha: 1),
-        ending: NSColor(calibratedRed: 0.32, green: 0.25, blue: 0.80, alpha: 1)
+        starting: NSColor(red: 0.36, green: 0.40, blue: 0.98, alpha: 1),
+        ending: NSColor(red: 0.55, green: 0.30, blue: 0.95, alpha: 1)
     )!
     gradient.draw(in: path, angle: -90)
 
     // White SF Symbol, centered at ~55% of the icon.
-    let target = s * 0.55
+    let target = s * 0.46
     let cfg = NSImage.SymbolConfiguration(pointSize: target, weight: .semibold)
     if let sym = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(cfg) {
